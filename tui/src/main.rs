@@ -31,6 +31,17 @@ struct StateGhost {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum LocksmithView {
+    Menu,
+    ConfirmUnlock,
+    SearchInput,
+    TargetInput,
+    PackageInput,
+    VersionInput,
+    Output,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum GhosthunterView {
     Menu,
     Preview,
@@ -139,10 +150,14 @@ struct ReadmeLine {
     bullet: bool,
 }
 
-const START_MENU_ENTRIES: [(&str, &str); 6] = [
+const START_MENU_ENTRIES: [(&str, &str); 7] = [
     (
         "GHOSTHUNTER",
         "Run all planned updates in the GhostPool dashboard",
+    ),
+    (
+        "LOCKSMITH",
+        "Recover Pacmonster locks and preserve installed package versions",
     ),
     (
         "WITCHDOCTOR",
@@ -162,6 +177,25 @@ const START_MENU_ENTRIES: [(&str, &str); 6] = [
         "Read command help, project guide, and developer notes",
     ),
 ];
+const LOCKSMITH_MENU_ENTRIES: [(&str, &str); 5] = [
+    (
+        "RELEASE UPDATE LOCK",
+        "Remove a stale Pacmonster lock after an interrupted run",
+    ),
+    (
+        "INSPECT PACKAGE DATABASE",
+        "List installed package versions across supported targets",
+    ),
+    (
+        "SEARCH PACKAGE DATABASE",
+        "Find installed packages by name or version",
+    ),
+    (
+        "LOCK AN INSTALLED VERSION",
+        "Hold one package at its current installed version",
+    ),
+    ("LEAVE THE WORKSHOP", "Return to the previous menu"),
+];
 const GHOSTHUNTER_MENU_ENTRIES: [(&str, &str); 3] = [
     (
         "RUN ALL UPDATES",
@@ -173,8 +207,9 @@ const GHOSTHUNTER_MENU_ENTRIES: [(&str, &str); 3] = [
         "Review planned package actions without changing systems",
     ),
 ];
-const START_TUI_MODES: [&str; 6] = [
+const START_TUI_MODES: [&str; 7] = [
     "--run-ghosthunter",
+    "--run-locksmith",
     "--run-doctor",
     "--run-librarian",
     "--run-archeologist",
@@ -1668,6 +1703,162 @@ fn render_librarian(
     );
 }
 
+fn render_locksmith(
+    frame: &mut ratatui::Frame<'_>,
+    view: LocksmithView,
+    selection: usize,
+    target_id: &str,
+    search_query: &str,
+    package_name: &str,
+    version: &str,
+    output: &[String],
+    notice: &str,
+    scroll_offset: &mut u16,
+    max_scroll: &mut u16,
+    page_size: &mut u16,
+) {
+    let outer = Block::default()
+        .title(" THE LOCKSMITH  •  PACKAGE STEWARDSHIP ")
+        .title_style(
+            Style::default()
+                .fg(PETROL)
+                .add_modifier(ratatui::style::Modifier::BOLD),
+        )
+        .borders(Borders::ALL)
+        .border_type(BorderType::Double)
+        .border_style(Style::default().fg(PETROL));
+    let inner = outer.inner(frame.area());
+    frame.render_widget(outer, frame.area());
+    let chunks = Layout::default()
+        .direction(Direction::Vertical)
+        .constraints([
+            Constraint::Length(3),
+            Constraint::Min(5),
+            Constraint::Length(3),
+        ])
+        .split(inner);
+    frame.render_widget(
+        Paragraph::new(vec![
+            Line::from(Span::styled(
+                "  A CAREFUL HAND FOR INTERRUPTED RUNS AND PACKAGE VERSIONS",
+                Style::default()
+                    .fg(PARCHMENT)
+                    .add_modifier(ratatui::style::Modifier::BOLD),
+            )),
+            Line::from(Span::styled(
+                "  Changes use Pacmonster and native package-manager locks.",
+                Style::default().fg(GOLD),
+            )),
+        ]),
+        chunks[0],
+    );
+
+    let lines: Vec<Line> = match view {
+        LocksmithView::Menu => LOCKSMITH_MENU_ENTRIES
+            .iter()
+            .enumerate()
+            .flat_map(|(index, (label, description))| {
+                let selected = index == selection;
+                vec![
+                    Line::from(Span::styled(
+                        format!(
+                            " {} [{}] {label}",
+                            if selected { ">" } else { " " },
+                            index + 1
+                        ),
+                        Style::default()
+                            .fg(if selected { PETROL } else { PARCHMENT })
+                            .add_modifier(if selected {
+                                ratatui::style::Modifier::BOLD
+                            } else {
+                                ratatui::style::Modifier::empty()
+                            }),
+                    )),
+                    Line::from(Span::styled(
+                        format!("       {description}"),
+                        Style::default().fg(GOLD),
+                    )),
+                    Line::from(""),
+                ]
+            })
+            .collect(),
+        LocksmithView::ConfirmUnlock => vec![
+            Line::from(Span::styled(
+                "  Remove only Pacmonster's update.lock file?",
+                Style::default().fg(PARCHMENT),
+            )),
+            Line::from(""),
+            Line::from(Span::styled(
+                "  Confirm only if no Pacmonster update or restore is still running.",
+                Style::default().fg(ERROR_RED),
+            )),
+        ],
+        LocksmithView::SearchInput => vec![
+            Line::from(Span::styled(
+                "Package name or version fragment",
+                Style::default().fg(PETROL),
+            )),
+            Line::from(""),
+            Line::from(Span::styled(
+                format!("  {search_query}_"),
+                Style::default().fg(PARCHMENT),
+            )),
+        ],
+        LocksmithView::TargetInput | LocksmithView::PackageInput | LocksmithView::VersionInput => {
+            let (prompt, value) = match view {
+                LocksmithView::TargetInput => ("Host or container ID", target_id),
+                LocksmithView::PackageInput => ("Installed package name", package_name),
+                LocksmithView::VersionInput => ("Exact installed version", version),
+                _ => unreachable!(),
+            };
+            vec![
+                Line::from(Span::styled(prompt, Style::default().fg(PETROL))),
+                Line::from(""),
+                Line::from(Span::styled(
+                    format!("  {value}_"),
+                    Style::default().fg(PARCHMENT),
+                )),
+            ]
+        }
+        LocksmithView::Output => output
+            .iter()
+            .map(|line| Line::from(Span::styled(line.clone(), Style::default().fg(PARCHMENT))))
+            .collect(),
+    };
+    *max_scroll = wrapped_line_count(&lines, chunks[1].width)
+        .saturating_sub(chunks[1].height as usize)
+        .min(u16::MAX as usize) as u16;
+    *page_size = chunks[1].height.saturating_sub(1).max(1);
+    *scroll_offset = (*scroll_offset).min(*max_scroll);
+    let panel = Block::default()
+        .borders(Borders::ALL)
+        .border_style(Style::default().fg(INK));
+    let panel_inner = panel.inner(chunks[1]);
+    frame.render_widget(panel, chunks[1]);
+    frame.render_widget(
+        Paragraph::new(lines)
+            .wrap(Wrap { trim: true })
+            .scroll((*scroll_offset, 0)),
+        panel_inner,
+    );
+    let keys = match view {
+        LocksmithView::Menu => MENU_KEYS,
+        LocksmithView::ConfirmUnlock => "Y CONFIRM  •  N/ESC CANCEL",
+        LocksmithView::SearchInput => "TYPE SEARCH TEXT  •  ENTER SEARCH  •  ESC BACK",
+        LocksmithView::TargetInput | LocksmithView::PackageInput | LocksmithView::VersionInput => {
+            "TYPE VALUE  •  ENTER CONTINUE  •  ESC BACK"
+        }
+        LocksmithView::Output => TEXT_KEYS,
+    };
+    frame.render_widget(
+        Paragraph::new(vec![
+            Line::from(Span::styled(notice, Style::default().fg(GOLD))),
+            Line::from(Span::styled(keys, Style::default().fg(PETROL))),
+        ]),
+        chunks[2],
+    );
+}
+
 fn render_restorer(
     frame: &mut ratatui::Frame<'_>,
     view: RestorerView,
@@ -1971,6 +2162,10 @@ fn command_emits_structured_output(command: Option<&str>) -> bool {
                 | "librarian-snapshot"
                 | "librarian-show"
                 | "librarian-utility"
+                | "locksmith-unlock"
+                | "locksmith-inspect"
+                | "locksmith-search"
+                | "locksmith-lock"
                 | "restorer-list"
                 | "restorer-show"
                 | "restorer-restore"
@@ -2305,6 +2500,8 @@ fn main() -> io::Result<()> {
 
     let mode = if std::env::args().any(|argument| argument == "--run-doctor") {
         Some("doctor")
+    } else if std::env::args().any(|argument| argument == "--run-locksmith") {
+        Some("locksmith")
     } else if std::env::args().any(|argument| argument == "--run-updates") {
         Some("updates")
     } else if std::env::args().any(|argument| argument == "--run-updates-confirm") {
@@ -2362,6 +2559,14 @@ fn main() -> io::Result<()> {
     let mut librarian_snapshots: Vec<LibrarianSnapshot> = Vec::new();
     let mut librarian_detail_lines: Vec<String> = Vec::new();
     let mut librarian_notice = "THE CATALOGUE IS READY.".to_string();
+    let mut locksmith_view = LocksmithView::Menu;
+    let mut locksmith_selection = 0usize;
+    let mut locksmith_target_id = String::new();
+    let mut locksmith_search_query = String::new();
+    let mut locksmith_package_name = String::new();
+    let mut locksmith_version = String::new();
+    let mut locksmith_output_lines: Vec<String> = Vec::new();
+    let mut locksmith_notice = "THE WORKSHOP IS READY.".to_string();
     let mut restorer_view = RestorerView::Menu;
     let mut restorer_selection = 0usize;
     let mut restorer_snapshots: Vec<LibrarianSnapshot> = Vec::new();
@@ -2663,6 +2868,46 @@ fn main() -> io::Result<()> {
                         scroll_offset = 0;
                         follow_output = false;
                     }
+                    Some("locksmith-unlock" | "locksmith-inspect" | "locksmith-lock") => {
+                        locksmith_output_lines =
+                            format_command_output(&command_stdout, &command_stderr);
+                        locksmith_view = LocksmithView::Output;
+                        locksmith_notice = if exit_code == 0 {
+                            "LOCKSMITH OPERATION COMPLETE.".to_string()
+                        } else {
+                            format!("LOCKSMITH OPERATION FAILED WITH STATUS {exit_code}.")
+                        };
+                        scroll_offset = 0;
+                        follow_output = false;
+                    }
+                    Some("locksmith-search") => {
+                        locksmith_output_lines =
+                            format_command_output(&command_stdout, &command_stderr);
+                        let match_count = serde_json::from_str::<Vec<serde_json::Value>>(
+                            &command_stdout.join("\n"),
+                        )
+                        .ok()
+                        .map(|systems| {
+                            systems
+                                .iter()
+                                .filter_map(|system| system.get("packages")?.as_array())
+                                .map(Vec::len)
+                                .sum::<usize>()
+                        });
+                        locksmith_view = LocksmithView::Output;
+                        locksmith_notice = match (exit_code, match_count) {
+                            (0, Some(0)) => "SEARCH COMPLETE. NO MATCHES FOUND.".into(),
+                            (0, Some(count)) => {
+                                format!("SEARCH COMPLETE. {count} PACKAGE MATCH(ES) FOUND.")
+                            }
+                            (0, None) => "SEARCH RESULTS READY.".into(),
+                            (_, _) => {
+                                format!("PACKAGE SEARCH FAILED WITH STATUS {exit_code}.")
+                            }
+                        };
+                        scroll_offset = 0;
+                        follow_output = false;
+                    }
                     Some("restorer-list") if exit_code == 0 => {
                         match serde_json::from_str::<Vec<LibrarianSnapshot>>(
                             &command_stdout.join("\n"),
@@ -2825,6 +3070,23 @@ fn main() -> io::Result<()> {
                         &mut max_scroll,
                         &mut page_size,
                         follow_output,
+                    );
+                    return;
+                }
+                if mode == Some("locksmith") {
+                    render_locksmith(
+                        frame,
+                        locksmith_view,
+                        locksmith_selection,
+                        &locksmith_target_id,
+                        &locksmith_search_query,
+                        &locksmith_package_name,
+                        &locksmith_version,
+                        &locksmith_output_lines,
+                        &locksmith_notice,
+                        &mut scroll_offset,
+                        &mut max_scroll,
+                        &mut page_size,
                     );
                     return;
                 }
@@ -3005,7 +3267,7 @@ fn main() -> io::Result<()> {
                             }
                             KeyCode::Home => start_menu_selection = 0,
                             KeyCode::End => start_menu_selection = START_MENU_ENTRIES.len() - 1,
-                            KeyCode::Char(digit @ '1'..='6') => {
+                            KeyCode::Char(digit @ '1'..='7') => {
                                 start_menu_selection =
                                     digit.to_digit(10).unwrap_or(1).saturating_sub(1) as usize;
                             }
@@ -3756,6 +4018,234 @@ fn main() -> io::Result<()> {
                         continue;
                     }
 
+                    if mode == Some("locksmith") && child.is_none() {
+                        let mut command_to_start: Option<(String, Vec<String>, String)> = None;
+                        match locksmith_view {
+                            LocksmithView::Menu => match key.code {
+                                KeyCode::Up | KeyCode::Char('k') => {
+                                    locksmith_selection = locksmith_selection.saturating_sub(1);
+                                }
+                                KeyCode::Down | KeyCode::Char('j') => {
+                                    locksmith_selection = (locksmith_selection + 1)
+                                        .min(LOCKSMITH_MENU_ENTRIES.len() - 1);
+                                }
+                                KeyCode::Home => locksmith_selection = 0,
+                                KeyCode::End => {
+                                    locksmith_selection = LOCKSMITH_MENU_ENTRIES.len() - 1;
+                                }
+                                KeyCode::Char(digit @ '1'..='5') => {
+                                    locksmith_selection =
+                                        digit.to_digit(10).unwrap_or(1).saturating_sub(1) as usize;
+                                }
+                                KeyCode::Enter => match locksmith_selection {
+                                    0 => {
+                                        locksmith_view = LocksmithView::ConfirmUnlock;
+                                        locksmith_notice =
+                                            "VERIFY THAT NO PACMONSTER OPERATION IS STILL RUNNING."
+                                                .into();
+                                    }
+                                    1 => {
+                                        command_to_start = Some((
+                                            "locksmith-inspect".into(),
+                                            vec![
+                                                "locksmith".into(),
+                                                "inspect".into(),
+                                                "--json".into(),
+                                            ],
+                                            "READING INSTALLED PACKAGE DATABASES...".into(),
+                                        ));
+                                    }
+                                    2 => {
+                                        locksmith_search_query.clear();
+                                        locksmith_view = LocksmithView::SearchInput;
+                                        locksmith_notice =
+                                            "SEARCH PACKAGE NAMES OR INSTALLED VERSIONS.".into();
+                                    }
+                                    3 => {
+                                        locksmith_target_id.clear();
+                                        locksmith_package_name.clear();
+                                        locksmith_version.clear();
+                                        locksmith_view = LocksmithView::TargetInput;
+                                        locksmith_notice =
+                                            "ENTER THE TARGET ID (USE 'host' FOR THE LOCAL HOST)."
+                                                .into();
+                                    }
+                                    _ => break,
+                                },
+                                KeyCode::Char('q') | KeyCode::Esc => break,
+                                _ => {}
+                            },
+                            LocksmithView::ConfirmUnlock => match key.code {
+                                KeyCode::Char('y') | KeyCode::Char('Y') => {
+                                    command_to_start = Some((
+                                        "locksmith-unlock".into(),
+                                        vec![
+                                            "locksmith".into(),
+                                            "unlock".into(),
+                                            "--yes".into(),
+                                            "--json".into(),
+                                        ],
+                                        "REMOVING PACMONSTER'S UPDATE LOCK...".into(),
+                                    ));
+                                }
+                                KeyCode::Char('n') | KeyCode::Char('N') | KeyCode::Esc => {
+                                    locksmith_view = LocksmithView::Menu;
+                                    locksmith_notice = "UPDATE LOCK LEFT UNCHANGED.".into();
+                                }
+                                KeyCode::Char('q') => break,
+                                _ => {}
+                            },
+                            LocksmithView::SearchInput
+                            | LocksmithView::TargetInput
+                            | LocksmithView::PackageInput
+                            | LocksmithView::VersionInput => {
+                                let current = match locksmith_view {
+                                    LocksmithView::SearchInput => &mut locksmith_search_query,
+                                    LocksmithView::TargetInput => &mut locksmith_target_id,
+                                    LocksmithView::PackageInput => &mut locksmith_package_name,
+                                    LocksmithView::VersionInput => &mut locksmith_version,
+                                    _ => unreachable!(),
+                                };
+                                match key.code {
+                                    KeyCode::Enter if !current.trim().is_empty() => {
+                                        match locksmith_view {
+                                            LocksmithView::SearchInput => {
+                                                command_to_start = Some((
+                                                    "locksmith-search".into(),
+                                                    vec![
+                                                        "locksmith".into(),
+                                                        "search".into(),
+                                                        current.trim().into(),
+                                                        "--json".into(),
+                                                    ],
+                                                    "SEARCHING INSTALLED PACKAGE DATABASES..."
+                                                        .into(),
+                                                ));
+                                            }
+                                            LocksmithView::TargetInput => {
+                                                locksmith_view = LocksmithView::PackageInput;
+                                                locksmith_notice =
+                                                    "ENTER THE INSTALLED PACKAGE NAME.".into();
+                                            }
+                                            LocksmithView::PackageInput => {
+                                                locksmith_view = LocksmithView::VersionInput;
+                                                locksmith_notice =
+                                                    "ENTER THE EXACT INSTALLED VERSION.".into();
+                                            }
+                                            LocksmithView::VersionInput => {
+                                                command_to_start = Some((
+                                                    "locksmith-lock".into(),
+                                                    vec![
+                                                        "locksmith".into(),
+                                                        "lock".into(),
+                                                        locksmith_target_id.trim().into(),
+                                                        locksmith_package_name.trim().into(),
+                                                        locksmith_version.trim().into(),
+                                                        "--yes".into(),
+                                                        "--json".into(),
+                                                    ],
+                                                    "APPLYING THE NATIVE PACKAGE VERSION LOCK..."
+                                                        .into(),
+                                                ));
+                                            }
+                                            _ => unreachable!(),
+                                        }
+                                    }
+                                    KeyCode::Enter => {
+                                        locksmith_notice =
+                                            "ENTER A VALUE BEFORE CONTINUING.".into();
+                                    }
+                                    KeyCode::Esc => {
+                                        locksmith_view = match locksmith_view {
+                                            LocksmithView::SearchInput => LocksmithView::Menu,
+                                            LocksmithView::TargetInput => LocksmithView::Menu,
+                                            LocksmithView::PackageInput => {
+                                                LocksmithView::TargetInput
+                                            }
+                                            LocksmithView::VersionInput => {
+                                                LocksmithView::PackageInput
+                                            }
+                                            _ => unreachable!(),
+                                        };
+                                    }
+                                    KeyCode::Backspace => {
+                                        current.pop();
+                                    }
+                                    KeyCode::Char('c')
+                                        if key.modifiers.contains(KeyModifiers::CONTROL) =>
+                                    {
+                                        break;
+                                    }
+                                    KeyCode::Char(character)
+                                        if !key.modifiers.contains(KeyModifiers::CONTROL) =>
+                                    {
+                                        current.push(character);
+                                    }
+                                    _ => {}
+                                }
+                            }
+                            LocksmithView::Output => match key.code {
+                                KeyCode::Esc | KeyCode::Backspace => {
+                                    locksmith_view = LocksmithView::Menu;
+                                    scroll_offset = 0;
+                                }
+                                KeyCode::Char('q') => break,
+                                KeyCode::Up | KeyCode::Char('k') => {
+                                    scroll_offset = move_scroll(scroll_offset, max_scroll, -1);
+                                }
+                                KeyCode::Down | KeyCode::Char('j') => {
+                                    scroll_offset = move_scroll(scroll_offset, max_scroll, 1);
+                                }
+                                KeyCode::PageUp => {
+                                    scroll_offset = move_scroll(
+                                        scroll_offset,
+                                        max_scroll,
+                                        -i32::from(page_size),
+                                    );
+                                }
+                                KeyCode::PageDown => {
+                                    scroll_offset = move_scroll(
+                                        scroll_offset,
+                                        max_scroll,
+                                        i32::from(page_size),
+                                    );
+                                }
+                                KeyCode::Home => scroll_offset = 0,
+                                KeyCode::End => scroll_offset = max_scroll,
+                                _ => {}
+                            },
+                        }
+
+                        if let Some((action, arguments, notice)) = command_to_start {
+                            output.clear();
+                            command_stdout.clear();
+                            command_stderr.clear();
+                            locksmith_notice = notice;
+                            active_command = Some(action);
+                            child_finished = false;
+                            stdout_finished = false;
+                            follow_output = true;
+                            let borrowed_arguments: Vec<&str> =
+                                arguments.iter().map(String::as_str).collect();
+                            match launch_librarian_command(
+                                &mut terminal,
+                                &output_sender,
+                                &borrowed_arguments,
+                                "locksmith",
+                            ) {
+                                Ok(command_child) => child = Some(command_child),
+                                Err(error) => {
+                                    active_command = None;
+                                    locksmith_output_lines = vec![format!(
+                                        "Could not start Locksmith operation: {error}"
+                                    )];
+                                    locksmith_view = LocksmithView::Output;
+                                }
+                            }
+                        }
+                        continue;
+                    }
+
                     if mode == Some("librarian") && child.is_none() {
                         let mut command_to_start: Option<(String, Vec<String>)> = None;
                         match librarian_view {
@@ -4149,10 +4639,12 @@ mod tests {
     #[test]
     fn start_menu_tui_entries_match_their_launch_modes() {
         assert_eq!(START_MENU_ENTRIES.len(), START_TUI_MODES.len());
-        assert_eq!(START_MENU_ENTRIES[4].0, "RESTORER");
-        assert_eq!(START_TUI_MODES[4], "--run-restorer");
-        assert_eq!(START_MENU_ENTRIES[5].0, "ADVISOR");
-        assert_eq!(START_TUI_MODES[5], "--run-advisor");
+        assert_eq!(START_MENU_ENTRIES[1].0, "LOCKSMITH");
+        assert_eq!(START_TUI_MODES[1], "--run-locksmith");
+        assert_eq!(START_MENU_ENTRIES[5].0, "RESTORER");
+        assert_eq!(START_TUI_MODES[5], "--run-restorer");
+        assert_eq!(START_MENU_ENTRIES[6].0, "ADVISOR");
+        assert_eq!(START_TUI_MODES[6], "--run-advisor");
     }
 
     #[test]

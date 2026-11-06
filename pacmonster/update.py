@@ -21,6 +21,7 @@ from .ghost_pool import GhostPool
 from .librarian import SnapshotError, create_snapshot, package_manifest
 
 MAX_UPDATE_WORKERS = 8
+MAX_DNF_PARALLEL_DOWNLOADS = 2
 MIN_MEMORY_RESERVE_BYTES = 1024**3
 MEMORY_PER_WORKER_BYTES = 1024**3
 
@@ -292,6 +293,27 @@ def _kernel_version(item):
     return result.stdout.strip() or None
 
 
+def _update_command(item):
+    """Build one package-manager transaction with bounded native downloads."""
+
+    prefix = f"pct exec {item.id} -- " if item.kind == "lxc" else ""
+    if item.package_manager == "apt":
+        if item.kind == "lxc":
+            return (
+                f"{prefix}apt-get update && "
+                f"{prefix}apt-get upgrade -y"
+            )
+        return "apt-get update && apt-get upgrade -y"
+    if item.package_manager == "pacman":
+        return f"{prefix}pacman -Syu --noconfirm"
+    if item.package_manager == "dnf":
+        return (
+            f"{prefix}dnf --setopt=max_parallel_downloads="
+            f"{MAX_DNF_PARALLEL_DOWNLOADS} upgrade -y"
+        )
+    return None
+
+
 def build_dry_run():
     """Build package-update actions for supported running hosts and LXCs."""
 
@@ -306,29 +328,9 @@ def build_dry_run():
         if item.status != "running":
             continue
 
-        command = None
-
-        if item.kind == "host":
-
-            if item.package_manager == "apt":
-                command = "apt-get update && apt-get upgrade -y"
-
-            elif item.package_manager == "pacman":
-                command = "pacman -Syu --noconfirm"
-
-            elif item.package_manager == "dnf":
-                command = "dnf upgrade -y"
-
-        elif item.kind == "lxc":
-
-            if item.package_manager == "pacman":
-                command = f"pct exec {item.id} -- pacman -Syu --noconfirm"
-
-            elif item.package_manager == "apt":
-                command = f"pct exec {item.id} -- apt-get update && pct exec {item.id} -- apt-get upgrade -y"
-
-            elif item.package_manager == "dnf":
-                command = f"pct exec {item.id} -- dnf upgrade -y"
+        if item.kind not in ("host", "lxc"):
+            continue
+        command = _update_command(item)
 
         if command is None:
             continue

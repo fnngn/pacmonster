@@ -13,6 +13,7 @@ pacmonster/history.py
 pacmonster/inventory.py
 pacmonster/librarian.py
 pacmonster/lock.py
+pacmonster/locksmith.py
 pacmonster/main.py
 pacmonster/models.py
 pacmonster/reboot.py
@@ -27,4 +28,5 @@ pacmonster.egg-info/top_level.txt
 pacmonster/plugins/__init__.py
 pacmonster/plugins/arch.py
 pacmonster/plugins/debian.py
+tests/test_locksmith.py
 tests/test_status.py

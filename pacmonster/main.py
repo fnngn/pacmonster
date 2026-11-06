@@ -20,6 +20,13 @@ from .history import add_history
 from .history import load_history
 from .librarian import SnapshotError, create_snapshot, list_snapshots, load_snapshot
 from .restorer import RestoreError, render_result, restore_snapshot
+from .locksmith import (
+    LocksmithError,
+    inspect_packages,
+    lock_package_version,
+    search_packages,
+    unlock_update,
+)
 
 
 def render_inventory(data):
@@ -365,6 +372,94 @@ def restorer_command(command, snapshot_id=None, assume_yes=False, json_output=Fa
         sys.exit(3)
 
 
+def locksmith_command(operation, arguments):
+    """Inspect installed packages, lock a version, or clear Pacmonster's lock."""
+
+    assume_yes = "--yes" in arguments
+    values = [argument for argument in arguments if argument not in ("--yes", "--json")]
+    json_output = "--json" in arguments
+
+    try:
+        if operation == "inspect" and len(values) <= 1:
+            systems = inspect_packages(values[0] if values else None)
+            if json_output:
+                print(json.dumps(systems, indent=2))
+                return
+            for system in systems:
+                print(
+                    f"{system['name']} (ID {system['id']}) | {system['distro']} | "
+                    f"{system['package_manager']} | {len(system['packages'])} packages"
+                )
+                for package in system["packages"]:
+                    print(f"  {package['name']}\t{package['version']}")
+            if not systems:
+                print("No supported running hosts or containers found.")
+            return
+
+        if operation == "search" and 1 <= len(values) <= 2:
+            systems = search_packages(values[0], values[1] if len(values) == 2 else None)
+            if json_output:
+                print(json.dumps(systems, indent=2))
+                return
+            if not systems:
+                print(f"No installed packages matched {values[0]!r}.")
+                return
+            for system in systems:
+                print(
+                    f"{system['name']} (ID {system['id']}) | "
+                    f"{len(system['packages'])} match(es)"
+                )
+                for package in system["packages"]:
+                    print(f"  {package['name']}\t{package['version']}")
+            return
+
+        if operation == "unlock" and not values:
+            if not assume_yes:
+                if not sys.stdin.isatty():
+                    raise LocksmithError("Use --yes to confirm removing Pacmonster's update lock.")
+                answer = input("Remove Pacmonster's update lock file? [y/N] ")
+                if answer.strip().lower() not in ("y", "yes"):
+                    print("Unlock cancelled.")
+                    return
+            result = unlock_update()
+            if json_output:
+                print(json.dumps(result, indent=2))
+            elif result["status"] == "unlocked":
+                print(f"Removed Pacmonster update lock: {result['lock_file']}")
+            else:
+                print("No Pacmonster update lock was present.")
+            return
+
+        if operation == "lock" and len(values) == 3:
+            if not assume_yes:
+                if not sys.stdin.isatty():
+                    raise LocksmithError("Use --yes to confirm locking the installed package version.")
+                answer = input(
+                    f"Lock {values[1]} at version {values[2]} on {values[0]}? [y/N] "
+                )
+                if answer.strip().lower() not in ("y", "yes"):
+                    print("Package lock cancelled.")
+                    return
+            result = lock_package_version(*values)
+            if json_output:
+                print(json.dumps(result, indent=2))
+            else:
+                print(
+                    f"Locked {result['package']} at {result['version']} on "
+                    f"{result['target']} ({result['package_manager']})."
+                )
+            return
+    except LocksmithError as error:
+        print(f"Locksmith failed: {error}", file=sys.stderr)
+        sys.exit(1)
+
+    print(
+        "Usage: pacmonster locksmith {unlock [--yes]|inspect [TARGET_ID] [--json]|"
+        "search QUERY [TARGET_ID] [--json]|lock TARGET_ID PACKAGE VERSION [--yes] [--json]}"
+    )
+    sys.exit(2)
+
+
 def dry_run_command(json_output=False):
     """Display planned package-manager commands without executing them."""
 
@@ -671,6 +766,10 @@ HELP_COMMANDS = [
     ("librarian", "Open snapshots, inventory, and update history."),
     ("archeologist", "Browse logs, find issues, or search log text."),
     ("restorer", "Open the snapshot recovery interface."),
+    (
+        "locksmith",
+        "Release Pacmonster's stale update lock, inspect packages, or lock a version.",
+    ),
     ("advisor", "Browse help, README, license, and developer information."),
     ("history [--json]", "Display recent update and maintenance history."),
     ("help [--json]", "Show this command reference as a table or JSON list."),
@@ -787,6 +886,12 @@ def _dispatch():
                 assume_yes="--yes" in sys.argv,
                 json_output="--json" in sys.argv
             )
+    elif cmd == "locksmith":
+        operation = sys.argv[2] if len(sys.argv) > 2 else None
+        if operation is None or operation == "tui":
+            _run_tui("locksmith")
+        else:
+            locksmith_command(operation, sys.argv[3:])
     else:
         help_command()
 

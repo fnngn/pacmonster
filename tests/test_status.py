@@ -60,6 +60,33 @@ class PackageUpdatesTests(unittest.TestCase):
             ],
         )
 
+    def test_update_commands_bound_dnf_download_parallelism_for_hosts_and_lxcs(self):
+        fedora_host = SystemTarget(
+            id="host",
+            name="fedora-host",
+            kind="host",
+            distro="fedora",
+            status="running",
+            package_manager="dnf",
+        )
+        fedora_container = SystemTarget(
+            id="102",
+            name="fedora-container",
+            kind="lxc",
+            distro="fedora",
+            status="running",
+            package_manager="dnf",
+        )
+
+        self.assertEqual(
+            update._update_command(fedora_host),
+            "dnf --setopt=max_parallel_downloads=2 upgrade -y",
+        )
+        self.assertEqual(
+            update._update_command(fedora_container),
+            "pct exec 102 -- dnf --setopt=max_parallel_downloads=2 upgrade -y",
+        )
+
     def test_kernel_version_queries_lxc_inside_container(self):
         target = SystemTarget(
             id="101",

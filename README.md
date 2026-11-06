@@ -14,6 +14,7 @@ package databases.
 ```text
 Start
  ├─ Ghosthunter    Update systems
+ ├─ Locksmith      Recover Pacmonster locks and preserve package versions
  ├─ Witchdoctor    Diagnose systems and the installation
  ├─ Librarian      Browse inventory and package snapshots
  ├─ Archeologist   Search logs
@@ -21,13 +22,14 @@ Start
  └─ Advisor        Read help, the handbook, and project information
 ```
 
-Current release: **1.0.0**. See the [1.0.0 release notes](RELEASE_NOTES_1.0.0.md)
+Current release: **1.0.1**. See the [1.0.1 release notes](RELEASE_NOTES_1.0.1.md)
 for included features, supported scope, and project direction.
 
 ## Contents
 
 - [Interfaces](#interfaces)
   - [Ghosthunter and updates](#ghosthunter-and-updates)
+  - [Locksmith](#locksmith)
   - [Other interface actions](#other-interface-actions)
 - [Installation](#installation)
 - [CLI reference](#cli-reference)
@@ -50,6 +52,7 @@ pacmonster start
 | Interface | Command | What it does |
 | --- | --- | --- |
 | **Ghosthunter** | `sudo pacmonster ghosthunter` | Choose to run all planned updates, run with package-manager confirmation, or preview planned actions. |
+| **Locksmith** | `sudo pacmonster locksmith` | Remove a stale Pacmonster update lock, inspect installed package versions by target, or hold a package at its current version. |
 | **Witchdoctor** | `sudo pacmonster witchdoctor` | Run system diagnostics, check the Pacmonster installation, refresh cached status, and view compact or detailed status. |
 | **Librarian** | `sudo pacmonster librarian` | Browse and filter snapshots, create snapshots, refresh or view inventory, and read update history. |
 | **Archeologist** | `sudo pacmonster archeologist` | Browse package-manager logs, filter likely warnings/errors, or search log text. |
@@ -158,6 +161,32 @@ During an update, Ghosthunter streams package-manager output and shows the
 worker pool. Pressing `q` or `Ctrl+C` requests a safe interrupt; Pacmonster
 waits for package-manager processes to stop and escalates only if necessary.
 
+### Locksmith
+
+Locksmith can remove Pacmonster's own `~/.cache/pacmonster/update.lock` after
+an interrupted update or restore. Only use this recovery action after
+confirming that no Pacmonster operation is still running; it does not remove
+native package-manager locks. Installed package versions can be inspected
+across supported running hosts and containers, or for one target. A package
+can be held only at its currently installed version: Debian-family systems use
+`apt-mark hold`, and Fedora uses the DNF versionlock plugin. Pacman does not
+provide native exact-version locks, so Locksmith reports that operation as
+unsupported there. Search finds case-insensitive substrings in package names
+or installed versions and can be scoped to one target.
+
+```bash
+sudo pacmonster locksmith inspect
+sudo pacmonster locksmith inspect host --json
+sudo pacmonster locksmith search browser
+sudo pacmonster locksmith search 6.8 host --json
+sudo pacmonster locksmith unlock --yes
+sudo pacmonster locksmith lock host bash 5.2 --yes
+```
+
+Without `--yes`, the CLI asks for confirmation when attached to a terminal.
+The TUI likewise confirms clearing the Pacmonster lock and prompts for the
+target, package, and exact installed version before creating a package lock.
+
 ### Other interface actions
 
 The Librarian's menu offers the same inventory and history functions as the
@@ -231,6 +260,10 @@ tabular command reference with a short description for each function;
 | `pacmonster librarian list [TARGET_ID] [--json]` | List snapshots, optionally for one target. |
 | `pacmonster librarian snapshot [TARGET_ID] [--json]` | Create snapshots for all targets or one target. |
 | `pacmonster librarian show SNAPSHOT_ID [--json]` | Show snapshot details. |
+| `pacmonster locksmith inspect [TARGET_ID] [--json]` | Inspect installed package versions across targets or on one target. |
+| `pacmonster locksmith search QUERY [TARGET_ID] [--json]` | Search installed package names and versions, optionally for one target. |
+| `pacmonster locksmith unlock [--yes]` | Remove Pacmonster's stale update lock after confirmation. |
+| `pacmonster locksmith lock TARGET_ID PACKAGE VERSION [--yes] [--json]` | Hold an installed package at its current version. |
 | `pacmonster archeologist all` / `pacmonster archeologist issues` | Read all log records or likely issues; both accept `--json`. |
 | `pacmonster archeologist search QUERY [--json]` | Search log records. |
 | `pacmonster restorer list [--json]` | List snapshots available for recovery. |
@@ -295,6 +328,12 @@ Available memory and current system load can further reduce the number of new
 workers; already-running package operations are not interrupted just to lower
 the worker count. A memory reserve and per-worker allowance also constrain
 concurrency when memory information is available.
+Each worker owns one host/container package-manager transaction; workers never
+split or concurrently install into the same system because native package
+databases are exclusive. DNF is configured for at most two parallel package
+downloads per target, while the existing CPU, memory, load, and global worker
+limits continue to bound updates across targets. A lower resource limit stops
+new workers from starting, without killing in-progress package operations.
 
 The update TUI estimates progress from recent successful runs for the same
 target. Until there is enough history, it displays indeterminate progress
@@ -357,6 +396,7 @@ alter the native package manager's own package database.
 | Inventory | `~/.cache/pacmonster/inventory.json` |
 | Status | `~/.cache/pacmonster/status.json` |
 | History | `~/.cache/pacmonster/history.json` |
+| Pacmonster update lock | `~/.cache/pacmonster/update.lock` |
 | Update state | `/var/tmp/pacmonster-state-UID.json` |
 | Update events | `/var/tmp/pacmonster-events-UID.jsonl` |
 | Snapshot manifests and archives | `/var/lib/pacmonster/snapshots/` |
@@ -380,9 +420,9 @@ cargo build --release --manifest-path tui/Cargo.toml
 
 For local TUI development, `cargo run --manifest-path tui/Cargo.toml` opens the
 dashboard. Its maintenance modes can be tested with `--run-ghosthunter`,
-`--run-doctor`, `--run-librarian`, `--run-archeologist`, `--run-restorer`, or
-`--run-advisor`. Running the installer again after source changes updates the
-system-wide installation.
+`--run-locksmith`, `--run-doctor`, `--run-librarian`, `--run-archeologist`,
+`--run-restorer`, or `--run-advisor`. Running the installer again after source
+changes updates the system-wide installation.
 
 ## License
 
