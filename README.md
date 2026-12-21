@@ -335,6 +335,14 @@ downloads per target, while the existing CPU, memory, load, and global worker
 limits continue to bound updates across targets. A lower resource limit stops
 new workers from starting, without killing in-progress package operations.
 
+Before an update run, preflight checks protect LXC targets: all containers are
+skipped when an LVM thin pool is 90% or more full, and a container is skipped
+when its root filesystem is read-only or has less than 1 GiB free. Skipped
+targets are listed and counted; if nothing passes, the run is cancelled with
+exit code 4. A thin pool at 80% or more produces a warning, and `witchdoctor`
+reports thin pool usage on Proxmox. After a successful LXC update, Pacmonster
+runs `pct fstrim` so freed space returns to the thin pool.
+
 The update TUI estimates progress from recent successful runs for the same
 target. Until there is enough history, it displays indeterminate progress
 rather than inventing a percentage.

@@ -7,6 +7,11 @@ import sys
 from .cache import CACHE_DIR, load_inventory_cache, load_status_cache
 from .discovery import get_host_distro, get_package_manager
 from .librarian import SNAPSHOT_ROOT, SnapshotError, list_snapshots
+from .preflight import (
+    THIN_POOL_BLOCK_PERCENT,
+    THIN_POOL_WARN_PERCENT,
+    thin_pool_usage,
+)
 
 PACKAGE_HEALTH_COMMANDS = {
     "apt": ["apt-get", "check"],
@@ -147,6 +152,20 @@ def run_doctor():
             status = "skip"
             detail = f"not required on this non-Proxmox host"
         add(f"{command} command", status, detail)
+
+    if is_proxmox:
+        for pool_name, data, metadata in thin_pool_usage():
+            worst = max(data, metadata)
+            status = (
+                "fail" if worst >= THIN_POOL_BLOCK_PERCENT
+                else "warning" if worst >= THIN_POOL_WARN_PERCENT
+                else "ok"
+            )
+            add(
+                f"thin pool {pool_name}",
+                status,
+                f"data {data:.0f}%, metadata {metadata:.0f}% used",
+            )
 
     for name, loader in (
         ("inventory cache", load_inventory_cache),

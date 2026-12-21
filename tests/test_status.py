@@ -1045,6 +1045,8 @@ class PackageUpdatesTests(unittest.TestCase):
             patch.object(update, "acquire_lock", return_value=True),
             patch.object(update, "release_lock"),
             patch.object(update, "build_dry_run", return_value=[action]),
+            patch.object(update, "check_actions", return_value=([action], [])),
+            patch.object(update, "trim_container"),
             patch.object(
                 update,
                 "create_snapshot",

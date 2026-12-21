@@ -583,6 +583,7 @@ def update_command(assume_yes=False, json_output=False):
         "ABORTED": ("Update aborted.", 2),
         "INTERRUPTED": ("Update interrupted.", 130),
         "SNAPSHOT_FAILED": ("Could not create required package snapshots.", 4),
+        "PREFLIGHT_FAILED": ("No target passed the preflight checks.", 4),
     }
     if isinstance(result, str) and result in errors:
         message, exit_code = errors[result]

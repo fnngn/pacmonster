@@ -19,6 +19,7 @@ from .events import emit_pool_event
 from .events import write_state
 from .ghost_pool import GhostPool
 from .librarian import SnapshotError, create_snapshot, package_manifest
+from .preflight import check_actions, thin_pool_warning, trim_container
 
 MAX_UPDATE_WORKERS = 8
 MAX_DNF_PARALLEL_DOWNLOADS = 2
@@ -409,6 +410,20 @@ def perform_update(assume_yes=False, json_output=False):
         if not confirm_critical_updates(actions, assume_yes, json_output):
             return "ABORTED"
 
+        warning = thin_pool_warning()
+        if warning:
+            print(f"Warning: {warning}", file=output)
+
+        actions, skipped = check_actions(actions)
+        for skipped_action, reason in skipped:
+            print(f"[{skipped_action['name']}] skipped: {reason}", file=output)
+        if not actions and skipped:
+            print(
+                "Update cancelled: no target passed the preflight checks.",
+                file=output,
+            )
+            return "PREFLIGHT_FAILED"
+
         try:
             for action in actions:
                 print(
@@ -524,6 +539,8 @@ def perform_update(assume_yes=False, json_output=False):
                             failed += 1
 
                         action = result["action"]
+                        if result["success"] and action.get("kind") == "lxc":
+                            trim_container(action["id"])
                         record = {
                             "id": action["id"],
                             "name": action["name"],
@@ -570,6 +587,7 @@ def perform_update(assume_yes=False, json_output=False):
         print(file=output)
         print(f"UPDATED      {len(results) - failed}", file=output)
         print(f"FAILED       {failed}", file=output)
+        print(f"SKIPPED      {len(skipped)}", file=output)
         print(f"DURATION     {total_duration:.1f}s", file=output)
         print(file=output)
         print("────────────────────────────────────────────────────────────", file=output)
