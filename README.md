@@ -157,6 +157,20 @@ attempted target.
 }
 ```
 
+#### Packages from the dffrnc registry
+
+Where [`dff`](https://github.com/fnngn/dffrnc-registry/blob/main/docs/DFF.md) is
+installed and manages packages, Pacmonster runs `dff upgrade --json` on that system after its package
+manager succeeded. If the package manager fails, `dff` is not started there.
+Systems without `dff` are updated as before.
+
+Changed registry packages appear in the same `packages` list and carry
+`"manager": "dff"`. Each system also has a `dff` field: `null` if `dff` did not
+run, otherwise `success`, `error`, and `notes`, for example about versions that
+are held. A failed `dff` marks the system as failed. Package snapshots cover the
+distribution's packages only; return to an earlier registry version with
+`dff install NAME@VERSION`.
+
 During an update, Ghosthunter streams package-manager output and shows the
 worker pool. Pressing `q` or `Ctrl+C` requests a safe interrupt; Pacmonster
 waits for package-manager processes to stop and escalates only if necessary.

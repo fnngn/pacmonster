@@ -91,6 +91,17 @@ struct UpdateSystem {
     packages: Vec<UpdatePackage>,
     #[serde(default)]
     package_report_error: Option<String>,
+    #[serde(default)]
+    dff: Option<DffRun>,
+}
+
+/// What `dff`, the package manager of the dffrnc registry, reported.
+#[derive(Clone, Debug, Default, serde::Deserialize)]
+struct DffRun {
+    #[serde(default)]
+    error: Option<String>,
+    #[serde(default)]
+    notes: Vec<String>,
 }
 
 #[derive(Clone, Debug, Default, serde::Deserialize)]
@@ -2354,6 +2365,14 @@ fn format_update_report(stdout: &[String]) -> Result<Vec<String>, String> {
                 "Could not inspect packages on {}: {}",
                 system.name, error
             ));
+        }
+        if let Some(dff) = &system.dff {
+            if let Some(error) = &dff.error {
+                lines.push(format!("dff failed on {}: {error}", system.name));
+            }
+            for note in &dff.notes {
+                lines.push(format!("dff on {}: {note}", system.name));
+            }
         }
     }
     Ok(lines)
@@ -4717,12 +4736,15 @@ mod tests {
                 "package_manager": "apt",
                 "kernel": "6.8.0",
                 "success": true,
-                "packages": []
+                "packages": [],
+                "dff": {"success": false, "error": "dffsh: disk full", "notes": ["other: held"]}
             }]
         }"#
         .to_string()])
         .expect("valid update report");
         let display = lines.join("\n");
+        assert!(display.contains("dff failed on web-1: dffsh: disk full"));
+        assert!(display.contains("dff on web-1: other: held"));
         assert!(display.contains("SYSTEM OVERVIEW"));
         assert!(display.contains("lxc | Debian | apt | Kernel: 6.8.0"));
         assert!(display.contains("UPDATED SYSTEMS"));

@@ -20,6 +20,7 @@ from .events import write_state
 from .ghost_pool import GhostPool
 from .librarian import SnapshotError, create_snapshot, package_manifest
 from .preflight import check_actions, thin_pool_warning, trim_container
+from .registry import read_upgrade, upgrade_command
 
 MAX_UPDATE_WORKERS = 8
 MAX_DNF_PARALLEL_DOWNLOADS = 2
@@ -193,9 +194,42 @@ class ActionRunner:
         self._json_output = json_output
 
     def execute(self, action):
-        """Run one planned action and return its exit status and duration."""
+        """Run one planned action and return its exit status and duration.
+
+        Registry packages follow only after the distribution's own packages
+        were updated successfully.
+        """
 
         started = time.perf_counter()
+        returncode, _ = self._run(action["command"])
+        registry = None
+        if returncode == 0 and action.get("dff_command"):
+            try:
+                returncode, answer = self._run(action["dff_command"], capture=True)
+                registry = read_upgrade(answer, returncode)
+            except CancelledError:
+                registry = {
+                    "success": False,
+                    "error": "interrupted before dff started",
+                    "notes": [],
+                    "packages": [],
+                }
+            if not registry["success"]:
+                returncode = returncode or 1
+
+        duration = time.perf_counter() - started
+        return {
+            "registry": registry,
+            "action": action,
+            "stdout": "",
+            "stderr": "",
+            "returncode": returncode,
+            "success": returncode == 0,
+            "duration": round(duration, 1)
+        }
+
+    def _run(self, command, capture=False):
+        """Run one tracked command and return its status and captured output."""
 
         with self._lock:
             if self._stopping:
@@ -208,24 +242,19 @@ class ActionRunner:
             }
             if self._json_output:
                 process_options.update(stdout=sys.stderr, stderr=sys.stderr)
-            process = subprocess.Popen(action["command"], **process_options)
+            if capture:
+                process_options.update(stdout=subprocess.PIPE)
+            process = subprocess.Popen(command, **process_options)
             self._processes.add(process)
 
         try:
-            returncode = process.wait()
+            if capture:
+                output, _ = process.communicate()
+                return process.returncode, output
+            return process.wait(), None
         finally:
             with self._lock:
                 self._processes.discard(process)
-
-        duration = time.perf_counter() - started
-        return {
-            "action": action,
-            "stdout": "",
-            "stderr": "",
-            "returncode": returncode,
-            "success": returncode == 0,
-            "duration": round(duration, 1)
-        }
 
     def stop(self):
         """Stop active commands gracefully, escalating if they do not exit."""
@@ -343,7 +372,8 @@ def build_dry_run():
             "distro": item.distro.title(),
             "package_manager": item.package_manager,
             "kernel": _kernel_version(item),
-            "command": command
+            "command": command,
+            "dff_command": upgrade_command(item)
         })
 
     return actions
@@ -564,6 +594,13 @@ def perform_update(assume_yes=False, json_output=False):
                                 )
                             except (SnapshotError, OSError) as error:
                                 record["package_report_error"] = str(error)
+                        registry = result.get("registry")
+                        if registry is not None:
+                            record["packages"].extend(registry["packages"])
+                            record["dff"] = {
+                                key: registry[key]
+                                for key in ("success", "error", "notes")
+                            }
                         results.append(record)
                         emit_pool_event(pool)
             except KeyboardInterrupt:
