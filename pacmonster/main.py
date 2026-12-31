@@ -485,6 +485,8 @@ def dry_run_command(json_output=False):
             f"Kernel: {action.get('kernel') or 'unavailable'}"
         )
         print(f"  Planned command: {action['command']}")
+        if action.get("dff_command"):
+            print(f"  Then: {action['dff_command']}")
 
 
 def _update_report(results):
@@ -505,6 +507,7 @@ def _update_report(results):
             "snapshot_id": item.get("snapshot_id"),
             "packages": item.get("packages", []),
             "package_report_error": item.get("package_report_error"),
+            "dff": item.get("dff"),
         })
 
     updated_systems = [
@@ -567,6 +570,11 @@ def _print_update_report(report):
                 f"Could not inspect packages on {system['name']}: "
                 f"{system['package_report_error']}"
             )
+        dff = system.get("dff") or {}
+        if dff.get("error"):
+            print(f"dff failed on {system['name']}: {dff['error']}")
+        for note in dff.get("notes", []):
+            print(f"dff on {system['name']}: {note}")
 
 
 def update_command(assume_yes=False, json_output=False):
